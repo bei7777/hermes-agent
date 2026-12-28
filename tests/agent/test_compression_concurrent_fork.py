@@ -959,6 +959,7 @@ def test_real_lock_api_internal_errors_fail_closed_skips_compression(
 def test_overflow_defers_if_winner_releases_before_holder_lookup(tmp_path: Path, monkeypatch) -> None:
     """Healthy contention: the winner releases between our lost claim and the holder lookup. That is still a
     lock wait (the overflow turn defers), not a broken lock table (which would exhaust and reset the session)."""
+    monkeypatch.setattr("agent.compaction.turn.deferral._MAX_WAITS", 0)  # what the turn returns, not its retry
     db = storage_handle(tmp_path)
     sid = "lock_release_during_overflow"
     seed_session(db, sid, "discord")
