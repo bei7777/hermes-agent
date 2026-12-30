@@ -1115,7 +1115,7 @@ def cmd_mcp_remove(args):
     try:
         if _sign_out_removed_mcp_server(name):
             _success("Cleaned up OAuth tokens")
-    except Exception as exc:
+    except (ImportError, OSError) as exc:
         _warning(f"The saved sign-in could not be deleted: {exc}")
 
 
