@@ -287,6 +287,34 @@ def _remove_mcp_server(name: str) -> bool:
     return True
 
 
+def remove_mcp_server_and_sign_out(name: str) -> bool:
+    """Remove a server the user asked to remove, and sign out of it as ``hermes mcp remove`` does.
+    True if it existed. Saving the whole server map (``_replace_mcp_servers``) is an edit, not a sign-out."""
+    if not _remove_mcp_server(name):
+        return False
+    try:
+        _sign_out_removed_mcp_server(name)
+    except Exception:
+        logger.warning("MCP server '%s' was removed, but its saved sign-in could not be deleted", name, exc_info=True)
+    return True
+
+
+def _sign_out_removed_mcp_server(name: str) -> bool:
+    """Delete the saved sign-in of a server that just left config.yaml. False when it stays: names share a
+    token file once sanitized (``docs.prod``, ``docs_prod``), so it may be another server's sign-in."""
+    from tools.mcp.auth import HermesTokenStorage  # health: allow PLC0415 -- loads the MCP SDK
+    from tools.mcp.auth.coordinator import get_manager  # health: allow PLC0415 -- loads the MCP SDK
+    from tools.mcp.auth.storage import _safe_filename  # health: allow PLC0415 -- loads with the coordinator
+
+    remaining = server_configs_with_sources(_get_mcp_servers())[0]
+    if any(_safe_filename(other) == _safe_filename(name) for other in remaining):
+        return False
+    get_manager().remove(name)
+    # Only a removal that also wiped the sign-in may drop its server tie: a re-added entry starts unbound.
+    HermesTokenStorage(name).forget_configured_client()
+    return True
+
+
 def changed_mcp_servers(servers: dict[str, dict]) -> dict[str, dict]:
     """The entries of *servers* that differ from what config.yaml already holds."""
     saved = _get_mcp_servers()
@@ -1085,14 +1113,10 @@ def cmd_mcp_remove(args):
     _remove_mcp_server(name)
     _success(f"Removed '{name}' from config")
     try:
-        from tools.mcp.auth.coordinator import get_manager
-        get_manager().remove(name)
-        _success("Cleaned up OAuth tokens")
-    except Exception:
-        pass
-    # Only a removal that also wiped the sign-in may drop its server tie: a re-added entry starts unbound.
-    from tools.mcp.auth import HermesTokenStorage
-    HermesTokenStorage(name).forget_configured_client()
+        if _sign_out_removed_mcp_server(name):
+            _success("Cleaned up OAuth tokens")
+    except Exception as exc:
+        _warning(f"The saved sign-in could not be deleted: {exc}")
 
 
 def cmd_mcp_list(args=None):
